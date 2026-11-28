@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Neopets: Rastreador de Comidas Gourmet & Marcador de Lojas
 // @namespace    https://github.com/t-moedano/scriptnautas
-// @version      1.0.2
+// @version      1.0.3
 // @description  Rastreia comidas gourmet (r90-r100) comidas pelo seu Neopet e destaca itens gourmet faltantes nas 27 lojas oficiais de comida e em lojas de usuários, integrado ao itemDB.
 // @author       t-moedano
 // @match        *://*.neopets.com/gourmet_club.phtml*
@@ -631,11 +631,16 @@
                     if (cell.dataset.snGourmetChecked) return;
 
                     const img = cell.querySelector('img[src*="/items/"]');
-                    if (!img) return;
+                    const itemImgDiv = cell.querySelector('.item-img');
+                    if (!img && !itemImgDiv) return;
 
-                    const titleEl = cell.querySelector('b');
-                    const rawName = titleEl ? titleEl.textContent.trim() : (img.getAttribute('alt') || img.getAttribute('title') || '');
-                    const imgSrc = img.getAttribute('src');
+                    const titleEl = cell.querySelector('.item-name, b');
+                    const rawName = (itemImgDiv && itemImgDiv.dataset && itemImgDiv.dataset.name)
+                        || (titleEl ? titleEl.textContent.trim() : '')
+                        || (img ? (img.getAttribute('alt') || img.getAttribute('title') || '') : '');
+                    const imgSrc = img
+                        ? (img.getAttribute('src') || '')
+                        : (itemImgDiv.style.backgroundImage || itemImgDiv.getAttribute('style') || '');
 
                     const inspection = inspectFoodItem(rawName, imgSrc, catalog, petData);
                     cell.dataset.snGourmetChecked = 'true';
@@ -665,7 +670,8 @@
             if (isCatalogValid(storage.catalog)) {
                 markOfficialShopItems();
             } else {
-                fetchItemdbCatalog(false).then(() => {
+                fetchItemdbCatalog(false).then(newCatalog => {
+                    storage.catalog = newCatalog;
                     markOfficialShopItems();
                 }).catch(() => {
                     markOfficialShopItems();
@@ -765,7 +771,8 @@
         if (isCatalogValid(storage.catalog)) {
             markUserShopItems();
         } else {
-            fetchItemdbCatalog(false).then(() => {
+            fetchItemdbCatalog(false).then(newCatalog => {
+                storage.catalog = newCatalog;
                 markUserShopItems();
             }).catch(() => {
                 markUserShopItems();
