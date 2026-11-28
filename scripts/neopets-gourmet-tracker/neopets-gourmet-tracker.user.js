@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Neopets: Rastreador de Comidas Gourmet & Marcador de Lojas
 // @namespace    https://github.com/t-moedano/scriptnautas
-// @version      1.0.3
+// @version      1.0.4
 // @description  Rastreia comidas gourmet (r90-r100) comidas pelo seu Neopet e destaca itens gourmet faltantes nas 27 lojas oficiais de comida e em lojas de usuários, integrado ao itemDB.
 // @author       t-moedano
 // @match        *://*.neopets.com/gourmet_club.phtml*
@@ -361,6 +361,17 @@
                 filter: grayscale(0%) !important;
             }
 
+            .sn-non-gourmet {
+                opacity: 0.45 !important;
+                filter: grayscale(85%) !important;
+                position: relative !important;
+                transition: opacity 0.2s ease, filter 0.2s ease;
+            }
+            .sn-non-gourmet:hover {
+                opacity: 0.9 !important;
+                filter: grayscale(0%) !important;
+            }
+
             .sn-badge-gourmet-needed {
                 position: absolute;
                 top: 4px;
@@ -393,6 +404,22 @@
                 z-index: 15;
                 pointer-events: none;
                 font-family: system-ui, sans-serif;
+            }
+
+            .sn-badge-non-gourmet {
+                position: absolute;
+                top: 4px;
+                right: 4px;
+                background: #6b7280;
+                color: #f3f4f6;
+                font-weight: 600;
+                font-size: 9px;
+                padding: 2px 6px;
+                border-radius: 9999px;
+                z-index: 15;
+                pointer-events: none;
+                font-family: system-ui, sans-serif;
+                opacity: 0.9;
             }
 
 
@@ -645,7 +672,17 @@
                     const inspection = inspectFoodItem(rawName, imgSrc, catalog, petData);
                     cell.dataset.snGourmetChecked = 'true';
 
-                    if (!inspection.isGourmet) return;
+                    if (!inspection.isGourmet) {
+                        if (catalog && catalog.itemCount > 0) {
+                            cell.style.position = 'relative';
+                            cell.classList.add('sn-non-gourmet');
+                            const badge = document.createElement('div');
+                            badge.className = 'sn-badge-non-gourmet';
+                            badge.textContent = 'Não é Gourmet';
+                            cell.appendChild(badge);
+                        }
+                        return;
+                    }
 
                     cell.style.position = 'relative';
 

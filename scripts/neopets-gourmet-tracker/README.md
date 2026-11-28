@@ -20,7 +20,7 @@ Script para Tampermonkey que rastreia as comidas gourmet (raridade 90 a 100) con
 3. **Destaque nas 27 Lojas Oficiais de Comida**:
    - **⭐ GOURMET (NÃO COMIDO)**: Borda dourada pulsante e raridade destacada (ex: `r95`), proporcionando foco visual total e ágil durante o restock.
    - **✓ COMIDO**: Comidas gourmet que seu pet já consumiu ficam com opacidade reduzida e marcadas em cinza, evitando gastos desnecessários.
-   - **Comida Comum**: Itens que não pontuam no Gourmet Club (r1-r89) permanecem com estilo padrão, evitando poluição visual.
+   - **Não é Gourmet**: Nas lojas oficiais, itens comuns que não pontuam no Gourmet Club (r1-r89) ficam acinzentados com a tag `Não é Gourmet`, facilitando identificar rapidamente os itens r90+ (em lojas de usuários permanecem neutros).
 
 4. **Lojas de Usuários (`browseshop.phtml`)**:
    - Identifica se qualquer comida à venda em feirinhas é gourmet e avisa se falta ou se você já comeu.
