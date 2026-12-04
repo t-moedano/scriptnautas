@@ -15,6 +15,7 @@ Bem-vindo ao **Scriptnautas**! Este repositório reúne userscripts desenvolvido
 | **Neopets: itemDB Wishlist Highlighter** | Neopets | `1.1.0` | [📥 Instalar](https://raw.githubusercontent.com/t-moedano/scriptnautas/main/scripts/neopets-itemdb-list-highlighter/neopets-itemdb-list-highlighter.user.js) | Destaca itens da sua lista personalizada do itemDB com cores por faixas de preço em qualquer loja oficial ou de usuários com preço estimado. |
 | **Neopets: Attic Restock Timer & Tracker** | Neopets | `1.0.1` | [📥 Instalar](https://raw.githubusercontent.com/t-moedano/scriptnautas/main/scripts/neopets-attic-tracker/neopets-attic-tracker.user.js) | Temporizador e rastreador inteligente de restock do Sótão Quase Abandonado com barra compacta sem sobreposição de itens, cálculo de janelas (+7m), conversor de fuso horário e alertas sonoros. |
 | **Neopets: Bonde da Maromba (Auto Trainer)** | Neopets | `1.2.4` | [📥 Instalar](https://raw.githubusercontent.com/t-moedano/scriptnautas/main/scripts/neopets-bonde-da-maromba/neopets-bonde-da-maromba.user.js) | Treinador automático para as 3 escolas de treino do Neopets com retirada de Codestones e Dubloons do SDB, compra no Shop Wizard e easter egg interativo de frases maromba. |
+| **Neopets: SDB Wearables -> Dress to Impress Importer** | Neopets | `1.0.0` | [📥 Instalar](https://raw.githubusercontent.com/t-moedano/scriptnautas/main/scripts/neopets-sdb-dti-importer/neopets-sdb-dti-importer.user.js) | Coleta automaticamente todos os itens wearable (NP e NC) do Safety Deposit Box e importa para suas listas no Dress to Impress. |
 
 ---
 
@@ -76,6 +77,9 @@ scriptnautas/
     └── neopets-bonde-da-maromba/
         ├── README.md                      <- Guia detalhado do Bonde da Maromba
         └── neopets-bonde-da-maromba.user.js <- Código do script
+    └── neopets-sdb-dti-importer/
+        ├── README.md                      <- Guia detalhado do importador SDB -> DTI
+        └── neopets-sdb-dti-importer.user.js <- Código do script
 ```
 
 ### Checklist para criar um novo script:
