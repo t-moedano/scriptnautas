@@ -17,6 +17,7 @@ Bem-vindo ao **Scriptnautas**! Este repositório reúne userscripts desenvolvido
 | **Neopets: Bonde da Maromba (Auto Trainer)** | Neopets | `1.2.4` | [📥 Instalar](https://raw.githubusercontent.com/t-moedano/scriptnautas/main/scripts/neopets-bonde-da-maromba/neopets-bonde-da-maromba.user.js) | Treinador automático para as 3 escolas de treino do Neopets com retirada de Codestones e Dubloons do SDB, compra no Shop Wizard e easter egg interativo de frases maromba. |
 | **Neopets: SDB Wearables -> Dress to Impress Importer** | Neopets | `1.0.0` | [📥 Instalar](https://raw.githubusercontent.com/t-moedano/scriptnautas/main/scripts/neopets-sdb-dti-importer/neopets-sdb-dti-importer.user.js) | Coleta automaticamente todos os itens wearable (NP e NC) do Safety Deposit Box e importa para suas listas no Dress to Impress. |
 | **Neopets: Inventory Wearables -> Dress to Impress Importer** | Neopets | `1.0.0` | [📥 Instalar](https://raw.githubusercontent.com/t-moedano/scriptnautas/main/scripts/neopets-inventory-dti-importer/neopets-inventory-dti-importer.user.js) | Coleta automaticamente todos os itens wearable (NP e NC) do Inventário (alternando entre abas NP e NC) e importa para o Dress to Impress. |
+| **Neopets: Cosmo AG Archive Sync** | Neopets | `1.0.0` | [📥 Instalar](https://raw.githubusercontent.com/t-moedano/scriptnautas/main/scripts/neopets-ag-archive-sync/neopets-ag-archive-sync.user.js) | Coleta automaticamente páginas novas da Art Gallery (título, artista, data e imagem) para copiar o JSON ou enviar direto ao Cosmo AG Archive. |
 
 ---
 

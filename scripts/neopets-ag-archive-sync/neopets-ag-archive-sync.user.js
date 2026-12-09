@@ -1,0 +1,264 @@
+// ==UserScript==
+// @name         Neopets: Cosmo AG Archive Sync
+// @namespace    https://github.com/t-moedano/scriptnautas
+// @version      1.0.0
+// @description  Coleta automaticamente as páginas novas da Art Gallery do Neopets (título, artista, data e imagem) para copiar o JSON ou enviar direto ao Cosmo AG Archive.
+// @author       t-moedano
+// @match        *://*.neopets.com/art/gallery.phtml*
+// @icon         https://www.google.com/s2/favicons?sz=64&domain=neopets.com
+// @grant        GM_setValue
+// @grant        GM_getValue
+// @grant        GM_setClipboard
+// @grant        GM_xmlhttpRequest
+// @connect      *
+// @run-at       document-end
+// @updateURL    https://raw.githubusercontent.com/t-moedano/scriptnautas/main/scripts/neopets-ag-archive-sync/neopets-ag-archive-sync.user.js
+// @downloadURL  https://raw.githubusercontent.com/t-moedano/scriptnautas/main/scripts/neopets-ag-archive-sync/neopets-ag-archive-sync.user.js
+// @supportURL   https://github.com/t-moedano/scriptnautas/issues
+// @homepageURL  https://github.com/t-moedano/scriptnautas
+// ==/UserScript==
+
+(function () {
+  'use strict';
+
+  const DEFAULT_SITE_URL = 'https://cosmo-ag-archive.vercel.app';
+  const STORAGE_KEY_URL = 'cosmo_ag_site_url';
+  const REQUEST_DELAY_MS = 350;
+
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+  function getSiteUrl() {
+    const saved = GM_getValue(STORAGE_KEY_URL, DEFAULT_SITE_URL);
+    return String(saved || DEFAULT_SITE_URL).replace(/\/+$/, '');
+  }
+
+  function gmRequest(method, url, body = null) {
+    return new Promise((resolve, reject) => {
+      GM_xmlhttpRequest({
+        method,
+        url,
+        headers: body ? { 'Content-Type': 'application/json' } : {},
+        data: body ? JSON.stringify(body) : undefined,
+        timeout: 20000,
+        onload: (res) => {
+          if (res.status >= 200 && res.status < 300) {
+            try {
+              resolve(JSON.parse(res.responseText));
+            } catch {
+              resolve(res.responseText);
+            }
+          } else {
+            let msg = `HTTP ${res.status}`;
+            try {
+              const parsed = JSON.parse(res.responseText);
+              if (parsed?.error) msg = parsed.error;
+            } catch {}
+            reject(new Error(msg));
+          }
+        },
+        onerror: () => reject(new Error('Falha de rede ao conectar no site.')),
+        ontimeout: () => reject(new Error('Tempo limite excedido.')),
+      });
+    });
+  }
+
+  async function fetchLatestArchivedPage(siteUrl) {
+    try {
+      const meta = await gmRequest('GET', `${siteUrl}/api/contribute`);
+      if (meta && typeof meta.latestPage === 'number') {
+        return meta.latestPage;
+      }
+    } catch {
+      // Fallback to static archive.json if /api/contribute is unavailable
+      try {
+        const archive = await gmRequest('GET', `${siteUrl}/data/archive.json`);
+        if (archive && typeof archive.latestPage === 'number') {
+          return archive.latestPage;
+        }
+      } catch {}
+    }
+    return null;
+  }
+
+  function detectLatestNeopetsPage(doc) {
+    let maxPage = 0;
+    const links = doc.querySelectorAll('a[href*="gallery.phtml?place="]');
+    for (const a of links) {
+      const m = a.getAttribute('href')?.match(/place=(\d+)/);
+      if (m) {
+        const n = Number(m[1]);
+        if (n > maxPage) maxPage = n;
+      }
+    }
+    const urlMatch = window.location.search.match(/place=(\d+)/);
+    if (urlMatch) {
+      const n = Number(urlMatch[1]);
+      if (n > maxPage) maxPage = n;
+    }
+    return maxPage;
+  }
+
+  function parseGalleryDocument(doc, pageNum) {
+    const entries = [];
+    const anchors = doc.querySelectorAll('a[onclick*="openWin("]');
+
+    for (const a of anchors) {
+      const onclick = a.getAttribute('onclick') || '';
+      const fileMatch = onclick.match(/openWin\([^,]+,\s*[^,]+,\s*['"]([^'"]+)['"]\s*\)/);
+      if (!fileMatch) continue;
+      const filename = fileMatch[1].trim();
+
+      const td = a.closest('td');
+      if (!td) continue;
+
+      let artist = '';
+      const userLink = td.querySelector('a[onclick*="userlookup.phtml?user="], a[href*="userlookup.phtml?user="]');
+      if (userLink) {
+        artist = userLink.textContent.trim();
+      }
+      if (!artist) continue;
+
+      let title = '';
+      const strong = td.querySelector('strong');
+      if (strong) {
+        const firstLine = strong.innerHTML.split(/<br\s*\/?>/i)[0] || '';
+        const tmp = doc.createElement('div');
+        tmp.innerHTML = firstLine;
+        title = tmp.textContent.trim();
+      }
+
+      entries.push(title ? [pageNum, filename, artist, title] : [pageNum, filename, artist]);
+    }
+    return entries;
+  }
+
+  async function fetchNeopetsPage(pageNum) {
+    const res = await fetch(`https://www.neopets.com/art/gallery.phtml?place=${pageNum}`, {
+      credentials: 'include',
+    });
+    if (!res.ok) throw new Error(`Neopets retornou HTTP ${res.status} na página #${pageNum}`);
+    const html = await res.text();
+    const doc = new DOMParser().parseFromString(html, 'text/html');
+    return parseGalleryDocument(doc, pageNum);
+  }
+
+  function createPanel() {
+    const box = document.createElement('div');
+    box.id = 'cosmo-ag-sync-panel';
+    box.style.cssText = [
+      'position:fixed',
+      'right:16px',
+      'bottom:16px',
+      'z-index:99999',
+      'width:270px',
+      'padding:12px 14px',
+      'border-radius:14px',
+      'background:linear-gradient(160deg,#1a0a2e,#2d1b4e)',
+      'border:1px solid rgba(245,158,11,0.55)',
+      'box-shadow:0 10px 30px rgba(0,0,0,0.45)',
+      'color:#fef3c7',
+      'font-family:system-ui,-apple-system,sans-serif',
+      'font-size:12px',
+    ].join(';');
+
+    box.innerHTML = `
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;">
+        <strong style="font-size:13px;color:#fbbf24;">✦ Cosmo AG Sync</strong>
+        <button id="cosmo-ag-cfg" title="Configurar URL do site" style="background:none;border:none;color:#c4b5fd;cursor:pointer;font-size:14px;">⚙️</button>
+      </div>
+      <div id="cosmo-ag-status" style="color:#e9d5ff;margin-bottom:10px;line-height:1.4;">
+        Pronto para buscar páginas novas.
+      </div>
+      <div style="display:flex;flex-direction:column;gap:6px;">
+        <button id="cosmo-ag-copy" style="padding:7px 10px;border-radius:8px;border:none;background:linear-gradient(135deg,#fde68a,#f59e0b);color:#1a0a2e;font-weight:700;cursor:pointer;">
+          📋 Copiar JSON faltante
+        </button>
+        <button id="cosmo-ag-send" style="padding:7px 10px;border-radius:8px;border:1px solid rgba(245,158,11,0.45);background:rgba(255,255,255,0.08);color:#fef3c7;font-weight:600;cursor:pointer;">
+          🚀 Enviar direto para o site
+        </button>
+      </div>
+    `;
+
+    document.body.appendChild(box);
+
+    const statusEl = box.querySelector('#cosmo-ag-status');
+    const copyBtn = box.querySelector('#cosmo-ag-copy');
+    const sendBtn = box.querySelector('#cosmo-ag-send');
+    const cfgBtn = box.querySelector('#cosmo-ag-cfg');
+
+    cfgBtn.addEventListener('click', () => {
+      const current = getSiteUrl();
+      const next = window.prompt('URL do seu site Cosmo AG Archive (Vercel):', current);
+      if (next && next.trim()) {
+        GM_setValue(STORAGE_KEY_URL, next.trim().replace(/\/+$/, ''));
+        statusEl.textContent = `Site configurado: ${getSiteUrl()}`;
+      }
+    });
+
+    async function collectMissing() {
+      const siteUrl = getSiteUrl();
+      statusEl.textContent = 'Verificando última página salva no arquivo...';
+      let lastSaved = await fetchLatestArchivedPage(siteUrl);
+
+      if (lastSaved === null) {
+        const manual = window.prompt(
+          `Não foi possível ler ${siteUrl}.\nInforme o número da última página já salva (ex: 4056):`,
+          '4056'
+        );
+        if (!manual || !/^\d+$/.test(manual.trim())) {
+          throw new Error('Operação cancelada.');
+        }
+        lastSaved = Number(manual.trim());
+      }
+
+      const latestNeo = detectLatestNeopetsPage(document);
+      if (!latestNeo || latestNeo <= lastSaved) {
+        statusEl.textContent = `Tudo atualizado! Última página: #${lastSaved}.`;
+        return null;
+      }
+
+      const totalPages = latestNeo - lastSaved;
+      const allEntries = [];
+
+      for (let p = lastSaved + 1; p <= latestNeo; p++) {
+        const done = p - lastSaved;
+        statusEl.textContent = `Coletando página #${p} (${done}/${totalPages})...`;
+        const pageEntries = await fetchNeopetsPage(p);
+        allEntries.push(...pageEntries);
+        if (p < latestNeo) await sleep(REQUEST_DELAY_MS);
+      }
+
+      return { entries: allEntries, from: lastSaved + 1, to: latestNeo };
+    }
+
+    async function handleAction(mode) {
+      copyBtn.disabled = true;
+      sendBtn.disabled = true;
+      try {
+        const result = await collectMissing();
+        if (!result) return;
+
+        const payload = { entries: result.entries };
+        if (mode === 'copy') {
+          GM_setClipboard(JSON.stringify(payload), 'text');
+          statusEl.textContent = `✅ ${result.entries.length} artes (#${result.from}–#${result.to}) copiadas! Cole em "How to Contribute".`;
+        } else {
+          const siteUrl = getSiteUrl();
+          statusEl.textContent = `Enviando ${result.entries.length} artes para ${siteUrl}...`;
+          const resp = await gmRequest('POST', `${siteUrl}/api/contribute`, payload);
+          statusEl.textContent = `✅ Enviado! +${resp.addedCount} artes (agora em #${resp.latestPage}).`;
+        }
+      } catch (err) {
+        statusEl.textContent = `❌ ${err.message}`;
+      } finally {
+        copyBtn.disabled = false;
+        sendBtn.disabled = false;
+      }
+    }
+
+    copyBtn.addEventListener('click', () => handleAction('copy'));
+    sendBtn.addEventListener('click', () => handleAction('send'));
+  }
+
+  createPanel();
+})();
