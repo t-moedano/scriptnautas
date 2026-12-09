@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Neopets: Cosmo AG Archive Sync
 // @namespace    https://github.com/t-moedano/scriptnautas
-// @version      1.1.0
+// @version      1.1.1
 // @description  Coleta automaticamente as páginas novas da Art Gallery do Neopets (título, artista, data e imagem) e envia direto ao Cosmo AG Archive (com cópia automática do JSON se necessário).
 // @author       t-moedano
 // @match        *://*.neopets.com/art/gallery.phtml*
@@ -27,12 +27,65 @@
 
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+  function readStorage(key, fallback) {
+    try {
+      if (typeof GM_getValue === 'function') return GM_getValue(key, fallback);
+    } catch {}
+    try {
+      const val = window.localStorage.getItem(key);
+      return val !== null ? val : fallback;
+    } catch {
+      return fallback;
+    }
+  }
+
+  function writeStorage(key, value) {
+    try {
+      if (typeof GM_setValue === 'function') GM_setValue(key, value);
+    } catch {}
+    try {
+      window.localStorage.setItem(key, value);
+    } catch {}
+  }
+
+  async function copyText(text) {
+    if (typeof GM_setClipboard === 'function') {
+      GM_setClipboard(text, 'text');
+      return;
+    }
+    if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+      await navigator.clipboard.writeText(text);
+    }
+  }
+
   function getSiteUrl() {
-    const saved = GM_getValue(STORAGE_KEY_URL, DEFAULT_SITE_URL);
+    const saved = readStorage(STORAGE_KEY_URL, DEFAULT_SITE_URL);
     return String(saved || DEFAULT_SITE_URL).replace(/\/+$/, '');
   }
 
-  function gmRequest(method, url, body = null) {
+  async function gmRequest(method, url, body = null) {
+    if (typeof GM_xmlhttpRequest !== 'function') {
+      const res = await fetch(url, {
+        method,
+        headers: body ? { 'Content-Type': 'application/json' } : {},
+        body: body ? JSON.stringify(body) : undefined,
+      });
+      const text = await res.text();
+      if (res.ok) {
+        try {
+          return JSON.parse(text);
+        } catch {
+          return text;
+        }
+      }
+      let msg = `HTTP ${res.status}`;
+      try {
+        const parsed = JSON.parse(text);
+        if (parsed?.error) msg = parsed.error;
+      } catch {}
+      throw new Error(msg);
+    }
+
     return new Promise((resolve, reject) => {
       GM_xmlhttpRequest({
         method,
@@ -191,7 +244,7 @@
       const current = getSiteUrl();
       const next = window.prompt('URL do seu site Cosmo AG Archive (Vercel):', current);
       if (next && next.trim()) {
-        GM_setValue(STORAGE_KEY_URL, next.trim().replace(/\/+$/, ''));
+        writeStorage(STORAGE_KEY_URL, next.trim().replace(/\/+$/, ''));
         statusEl.textContent = `Site configurado: ${getSiteUrl()}`;
       }
     });
@@ -246,7 +299,7 @@
         statusEl.textContent = `✅ Atualizado! +${resp.addedCount} artes (agora em #${resp.latestPage}).`;
       } catch (err) {
         if (lastPayload) {
-          GM_setClipboard(JSON.stringify(lastPayload), 'text');
+          await copyText(JSON.stringify(lastPayload)).catch(() => {});
           copyBtn.style.display = 'block';
           statusEl.textContent = `❌ ${err.message} (JSON copiado para colar manualmente!)`;
         } else {
@@ -257,9 +310,9 @@
       }
     });
 
-    copyBtn.addEventListener('click', () => {
+    copyBtn.addEventListener('click', async () => {
       if (!lastPayload) return;
-      GM_setClipboard(JSON.stringify(lastPayload), 'text');
+      await copyText(JSON.stringify(lastPayload)).catch(() => {});
       statusEl.textContent = `📋 ${lastPayload.entries.length} artes copiadas! Cole em "How to Contribute".`;
     });
   }
