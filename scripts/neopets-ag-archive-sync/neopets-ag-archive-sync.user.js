@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         Neopets: Cosmo AG Archive Sync
 // @namespace    https://github.com/t-moedano/scriptnautas
-// @version      1.0.0
-// @description  Coleta automaticamente as páginas novas da Art Gallery do Neopets (título, artista, data e imagem) para copiar o JSON ou enviar direto ao Cosmo AG Archive.
+// @version      1.1.0
+// @description  Coleta automaticamente as páginas novas da Art Gallery do Neopets (título, artista, data e imagem) e envia direto ao Cosmo AG Archive (com cópia automática do JSON se necessário).
 // @author       t-moedano
 // @match        *://*.neopets.com/art/gallery.phtml*
 // @icon         https://www.google.com/s2/favicons?sz=64&domain=neopets.com
@@ -170,11 +170,11 @@
         Pronto para buscar páginas novas.
       </div>
       <div style="display:flex;flex-direction:column;gap:6px;">
-        <button id="cosmo-ag-copy" style="padding:7px 10px;border-radius:8px;border:none;background:linear-gradient(135deg,#fde68a,#f59e0b);color:#1a0a2e;font-weight:700;cursor:pointer;">
-          📋 Copiar JSON faltante
+        <button id="cosmo-ag-sync" style="padding:8px 10px;border-radius:8px;border:none;background:linear-gradient(135deg,#fde68a,#f59e0b);color:#1a0a2e;font-weight:700;cursor:pointer;">
+          🚀 Atualizar Cosmo AG Archive
         </button>
-        <button id="cosmo-ag-send" style="padding:7px 10px;border-radius:8px;border:1px solid rgba(245,158,11,0.45);background:rgba(255,255,255,0.08);color:#fef3c7;font-weight:600;cursor:pointer;">
-          🚀 Enviar direto para o site
+        <button id="cosmo-ag-copy" style="display:none;padding:6px 10px;border-radius:8px;border:1px solid rgba(245,158,11,0.45);background:rgba(255,255,255,0.08);color:#fef3c7;font-weight:600;cursor:pointer;font-size:11px;">
+          📋 Copiar JSON coletado
         </button>
       </div>
     `;
@@ -182,9 +182,10 @@
     document.body.appendChild(box);
 
     const statusEl = box.querySelector('#cosmo-ag-status');
+    const syncBtn = box.querySelector('#cosmo-ag-sync');
     const copyBtn = box.querySelector('#cosmo-ag-copy');
-    const sendBtn = box.querySelector('#cosmo-ag-send');
     const cfgBtn = box.querySelector('#cosmo-ag-cfg');
+    let lastPayload = null;
 
     cfgBtn.addEventListener('click', () => {
       const current = getSiteUrl();
@@ -231,33 +232,36 @@
       return { entries: allEntries, from: lastSaved + 1, to: latestNeo };
     }
 
-    async function handleAction(mode) {
-      copyBtn.disabled = true;
-      sendBtn.disabled = true;
+    syncBtn.addEventListener('click', async () => {
+      syncBtn.disabled = true;
+      copyBtn.style.display = 'none';
       try {
         const result = await collectMissing();
         if (!result) return;
 
-        const payload = { entries: result.entries };
-        if (mode === 'copy') {
-          GM_setClipboard(JSON.stringify(payload), 'text');
-          statusEl.textContent = `✅ ${result.entries.length} artes (#${result.from}–#${result.to}) copiadas! Cole em "How to Contribute".`;
-        } else {
-          const siteUrl = getSiteUrl();
-          statusEl.textContent = `Enviando ${result.entries.length} artes para ${siteUrl}...`;
-          const resp = await gmRequest('POST', `${siteUrl}/api/contribute`, payload);
-          statusEl.textContent = `✅ Enviado! +${resp.addedCount} artes (agora em #${resp.latestPage}).`;
-        }
+        lastPayload = { entries: result.entries };
+        const siteUrl = getSiteUrl();
+        statusEl.textContent = `Enviando ${result.entries.length} artes (#${result.from}–#${result.to})...`;
+        const resp = await gmRequest('POST', `${siteUrl}/api/contribute`, lastPayload);
+        statusEl.textContent = `✅ Atualizado! +${resp.addedCount} artes (agora em #${resp.latestPage}).`;
       } catch (err) {
-        statusEl.textContent = `❌ ${err.message}`;
+        if (lastPayload) {
+          GM_setClipboard(JSON.stringify(lastPayload), 'text');
+          copyBtn.style.display = 'block';
+          statusEl.textContent = `❌ ${err.message} (JSON copiado para colar manualmente!)`;
+        } else {
+          statusEl.textContent = `❌ ${err.message}`;
+        }
       } finally {
-        copyBtn.disabled = false;
-        sendBtn.disabled = false;
+        syncBtn.disabled = false;
       }
-    }
+    });
 
-    copyBtn.addEventListener('click', () => handleAction('copy'));
-    sendBtn.addEventListener('click', () => handleAction('send'));
+    copyBtn.addEventListener('click', () => {
+      if (!lastPayload) return;
+      GM_setClipboard(JSON.stringify(lastPayload), 'text');
+      statusEl.textContent = `📋 ${lastPayload.entries.length} artes copiadas! Cole em "How to Contribute".`;
+    });
   }
 
   createPanel();
