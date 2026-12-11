@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         Neopets: Cosmo AG Archive Sync
 // @namespace    https://github.com/t-moedano/scriptnautas
-// @version      1.1.1
-// @description  Coleta automaticamente as páginas novas da Art Gallery do Neopets (título, artista, data e imagem) e envia direto ao Cosmo AG Archive (com cópia automática do JSON se necessário).
+// @version      1.2.0
+// @description  Coleta automaticamente as páginas novas da Art Gallery do Neopets (título, artista, data, imagem e dHash) e envia direto ao Cosmo AG Archive.
 // @author       t-moedano
 // @match        *://*.neopets.com/art/gallery.phtml*
 // @icon         https://www.google.com/s2/favicons?sz=64&domain=neopets.com
@@ -185,6 +185,43 @@
     return entries;
   }
 
+  async function computeDHashFromProxy(siteUrl, filename) {
+    return new Promise((resolve) => {
+      const img = new Image();
+      img.crossOrigin = 'anonymous';
+      img.onload = () => {
+        try {
+          const canvas = document.createElement('canvas');
+          canvas.width = 9;
+          canvas.height = 8;
+          const ctx = canvas.getContext('2d');
+          ctx.drawImage(img, 0, 0, 9, 8);
+          const { data } = ctx.getImageData(0, 0, 9, 8);
+
+          const gray = new Float32Array(72);
+          for (let i = 0; i < 72; i++) {
+            const idx = i * 4;
+            gray[i] = data[idx] * 0.299 + data[idx + 1] * 0.587 + data[idx + 2] * 0.114;
+          }
+
+          let bits = 0n;
+          for (let y = 0; y < 8; y++) {
+            for (let x = 0; x < 8; x++) {
+              const left = gray[y * 9 + x];
+              const right = gray[y * 9 + x + 1];
+              bits = (bits << 1n) | (left > right ? 1n : 0n);
+            }
+          }
+          resolve(bits.toString(16).padStart(16, '0'));
+        } catch {
+          resolve(null);
+        }
+      };
+      img.onerror = () => resolve(null);
+      img.src = `${siteUrl}/api/img-proxy?file=${encodeURIComponent(filename)}`;
+    });
+  }
+
   async function fetchNeopetsPage(pageNum) {
     const res = await fetch(`https://www.neopets.com/art/gallery.phtml?place=${pageNum}`, {
       credentials: 'include',
@@ -292,11 +329,21 @@
         const result = await collectMissing();
         if (!result) return;
 
-        lastPayload = { entries: result.entries };
         const siteUrl = getSiteUrl();
+        const hashes = {};
+        for (let i = 0; i < result.entries.length; i++) {
+          const fname = result.entries[i][1];
+          statusEl.textContent = `Calculando hashes (${i + 1}/${result.entries.length})...`;
+          const h = await computeDHashFromProxy(siteUrl, fname);
+          if (h) hashes[fname] = h;
+        }
+
+        lastPayload = { entries: result.entries, hashes };
         statusEl.textContent = `Enviando ${result.entries.length} artes (#${result.from}–#${result.to})...`;
         const resp = await gmRequest('POST', `${siteUrl}/api/contribute`, lastPayload);
-        statusEl.textContent = `✅ Atualizado! +${resp.addedCount} artes (agora em #${resp.latestPage}).`;
+        const dupMsg =
+          resp.newDuplicatesCount > 0 ? ` (${resp.newDuplicatesCount} dup!)` : '';
+        statusEl.textContent = `✅ Atualizado! +${resp.addedCount} artes (agora em #${resp.latestPage})${dupMsg}.`;
       } catch (err) {
         if (lastPayload) {
           await copyText(JSON.stringify(lastPayload)).catch(() => {});
