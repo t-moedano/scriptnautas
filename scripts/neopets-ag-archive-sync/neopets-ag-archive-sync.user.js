@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Neopets: Cosmo AG Archive Sync
 // @namespace    https://github.com/t-moedano/scriptnautas
-// @version      1.2.0
+// @version      1.3.0
 // @description  Coleta automaticamente as páginas novas da Art Gallery do Neopets (título, artista, data, imagem e dHash) e envia direto ao Cosmo AG Archive.
 // @author       t-moedano
 // @match        *://*.neopets.com/art/gallery.phtml*
@@ -191,28 +191,48 @@
       img.crossOrigin = 'anonymous';
       img.onload = () => {
         try {
-          const canvas = document.createElement('canvas');
-          canvas.width = 9;
-          canvas.height = 8;
-          const ctx = canvas.getContext('2d');
-          ctx.drawImage(img, 0, 0, 9, 8);
-          const { data } = ctx.getImageData(0, 0, 9, 8);
+          // 1) 256-bit dHash (17x16) em fundo branco
+          const c1 = document.createElement('canvas');
+          c1.width = 17;
+          c1.height = 16;
+          const ctx1 = c1.getContext('2d');
+          ctx1.fillStyle = '#ffffff';
+          ctx1.fillRect(0, 0, 17, 16);
+          ctx1.drawImage(img, 0, 0, 17, 16);
+          const { data } = ctx1.getImageData(0, 0, 17, 16);
 
-          const gray = new Float32Array(72);
-          for (let i = 0; i < 72; i++) {
+          const gray = new Float32Array(272);
+          for (let i = 0; i < 272; i++) {
             const idx = i * 4;
             gray[i] = data[idx] * 0.299 + data[idx + 1] * 0.587 + data[idx + 2] * 0.114;
           }
 
           let bits = 0n;
-          for (let y = 0; y < 8; y++) {
-            for (let x = 0; x < 8; x++) {
-              const left = gray[y * 9 + x];
-              const right = gray[y * 9 + x + 1];
+          for (let y = 0; y < 16; y++) {
+            for (let x = 0; x < 16; x++) {
+              const left = gray[y * 17 + x];
+              const right = gray[y * 17 + x + 1];
               bits = (bits << 1n) | (left > right ? 1n : 0n);
             }
           }
-          resolve(bits.toString(16).padStart(16, '0'));
+
+          // 2) Assinatura de cor RGB 2x2 (24 chars hex)
+          const c2 = document.createElement('canvas');
+          c2.width = 2;
+          c2.height = 2;
+          const ctx2 = c2.getContext('2d');
+          ctx2.fillStyle = '#ffffff';
+          ctx2.fillRect(0, 0, 2, 2);
+          ctx2.drawImage(img, 0, 0, 2, 2);
+          const rgba2 = ctx2.getImageData(0, 0, 2, 2).data;
+          let colorHex = '';
+          for (let i = 0; i < 4; i++) {
+            colorHex += rgba2[i * 4].toString(16).padStart(2, '0');
+            colorHex += rgba2[i * 4 + 1].toString(16).padStart(2, '0');
+            colorHex += rgba2[i * 4 + 2].toString(16).padStart(2, '0');
+          }
+
+          resolve(bits.toString(16).padStart(64, '0') + colorHex);
         } catch {
           resolve(null);
         }
