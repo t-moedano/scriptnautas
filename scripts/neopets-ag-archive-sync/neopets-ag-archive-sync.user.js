@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Neopets: Cosmo AG Archive Sync
 // @namespace    https://github.com/t-moedano/scriptnautas
-// @version      1.3.0
+// @version      1.3.1
 // @description  Coleta automaticamente as páginas novas da Art Gallery do Neopets (título, artista, data, imagem e dHash) e envia direto ao Cosmo AG Archive.
 // @author       t-moedano
 // @match        *://*.neopets.com/art/gallery.phtml*
@@ -361,9 +361,9 @@
         lastPayload = { entries: result.entries, hashes };
         statusEl.textContent = `Enviando ${result.entries.length} artes (#${result.from}–#${result.to})...`;
         const resp = await gmRequest('POST', `${siteUrl}/api/contribute`, lastPayload);
-        const dupMsg =
-          resp.newDuplicatesCount > 0 ? ` (${resp.newDuplicatesCount} dup!)` : '';
-        statusEl.textContent = `✅ Atualizado! +${resp.addedCount} artes (agora em #${resp.latestPage})${dupMsg}.`;
+        const draftMsg =
+          resp.newDuplicatesCount > 0 ? ` (${resp.newDuplicatesCount} draft!)` : '';
+        statusEl.textContent = `✅ Atualizado! +${resp.addedCount} artes (agora em #${resp.latestPage})${draftMsg}.`;
       } catch (err) {
         if (lastPayload) {
           await copyText(JSON.stringify(lastPayload)).catch(() => {});
