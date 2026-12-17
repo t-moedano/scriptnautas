@@ -18,6 +18,7 @@ Bem-vindo ao **Scriptnautas**! Este repositório reúne userscripts desenvolvido
 | **Neopets: SDB Wearables -> Dress to Impress Importer** | Neopets | `1.0.0` | [📥 Instalar](https://raw.githubusercontent.com/t-moedano/scriptnautas/main/scripts/neopets-sdb-dti-importer/neopets-sdb-dti-importer.user.js) | Coleta automaticamente todos os itens wearable (NP e NC) do Safety Deposit Box e importa para suas listas no Dress to Impress. |
 | **Neopets: Inventory Wearables -> Dress to Impress Importer** | Neopets | `1.0.0` | [📥 Instalar](https://raw.githubusercontent.com/t-moedano/scriptnautas/main/scripts/neopets-inventory-dti-importer/neopets-inventory-dti-importer.user.js) | Coleta automaticamente todos os itens wearable (NP e NC) do Inventário (alternando entre abas NP e NC) e importa para o Dress to Impress. |
 | **Neopets: Cosmo AG Archive Sync** | Neopets | `1.3.2` | [📥 Instalar](https://raw.githubusercontent.com/t-moedano/scriptnautas/main/scripts/neopets-ag-archive-sync/neopets-ag-archive-sync.user.js) | Coleta automaticamente páginas novas da Art Gallery (título, artista, data, imagem e dHash) e envia direto ao Cosmo AG Archive. |
+| **Neopets: Auctions & Auction Genie - itemDB Prices** | Neopets | `1.0.0` | [📥 Instalar](https://raw.githubusercontent.com/t-moedano/scriptnautas/main/scripts/neopets-auction-itemdb-prices/neopets-auction-itemdb-prices.user.js) | Exibe o valor médio do itemDB na tabela de Leilões e Auction Genie do Neopets, destacando itens abaixo do preço de mercado. |
 
 ---
 
