@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Neopets: Cosmo AG Archive Sync
 // @namespace    https://github.com/t-moedano/scriptnautas
-// @version      1.4.0
+// @version      1.4.1
 // @description  Coleta automaticamente as páginas novas da Art Gallery do Neopets e detecta prêmios de Creative Contest no Inventário para enviar ao Cosmo AG Archive.
 // @author       t-moedano
 // @match        *://*.neopets.com/art/gallery.phtml*
@@ -459,6 +459,18 @@
     return '';
   }
 
+  async function loadCalendarRounds(siteUrl) {
+    try {
+      const data = await gmRequest('GET', `${siteUrl}/data/calendar.json`);
+      if (Array.isArray(data?.rounds)) return data.rounds;
+    } catch {}
+    try {
+      const data = await gmRequest('GET', `${siteUrl}/api/calendar`);
+      if (Array.isArray(data?.rounds)) return data.rounds;
+    } catch {}
+    return [];
+  }
+
   function openPrizeSubmitModal({ name, slug, image }) {
     const existing = document.getElementById('cosmo-ag-prize-modal');
     if (existing) existing.remove();
@@ -502,9 +514,15 @@
             Username do Neopets *
             <input id="cosmo-prize-user" type="text" required value="${detectedUser}" placeholder="ex: cosmonauta" style="width:100%;box-sizing:border-box;margin-top:3px;padding:7px 9px;border-radius:8px;border:1px solid rgba(245,158,11,0.35);background:rgba(15,6,28,0.85);color:#fff;font-size:12px;" />
           </label>
+          <label style="font-size:11px;color:#fde68a;">
+            Rodada do mês (calendário)
+            <select id="cosmo-prize-round-select" style="width:100%;box-sizing:border-box;margin-top:3px;padding:7px 9px;border-radius:8px;border:1px solid rgba(245,158,11,0.35);background:rgba(15,6,28,0.95);color:#fff;font-size:12px;">
+              <option value="__manual__">Carregando rodadas do mês...</option>
+            </select>
+          </label>
           <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
-            <label style="font-size:11px;color:#fde68a;">
-              Data da rodada (opcional)
+            <label id="cosmo-prize-date-wrap" style="font-size:11px;color:#fde68a;">
+              Data manual (opcional)
               <input id="cosmo-prize-date" type="date" style="width:100%;box-sizing:border-box;margin-top:3px;padding:7px 9px;border-radius:8px;border:1px solid rgba(245,158,11,0.35);background:rgba(15,6,28,0.85);color:#fff;font-size:12px;" />
             </label>
             <label style="font-size:11px;color:#fde68a;">
@@ -533,11 +551,59 @@
     const form = overlay.querySelector('#cosmo-prize-form');
     const submitBtn = overlay.querySelector('#cosmo-prize-submit');
     const statusEl = overlay.querySelector('#cosmo-prize-status');
+    const roundSelect = overlay.querySelector('#cosmo-prize-round-select');
+    const dateWrap = overlay.querySelector('#cosmo-prize-date-wrap');
+    const dateInput = overlay.querySelector('#cosmo-prize-date');
+
+    const syncDateVisibility = () => {
+      const isManual = roundSelect.value === '__manual__';
+      dateWrap.style.display = isManual ? 'block' : 'none';
+    };
+    roundSelect.addEventListener('change', syncDateVisibility);
+
+    loadCalendarRounds(siteUrl).then((allRounds) => {
+      const now = new Date();
+      const currentMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+      let monthRounds = allRounds.filter((r) => String(r.date || '').startsWith(currentMonth));
+
+      // If current month has no rounds yet (e.g. end of Dec before Jan 2027), show next available month
+      if (monthRounds.length === 0 && allRounds.length > 0) {
+        const upcoming = allRounds.find((r) => r.date >= currentMonth) || allRounds[allRounds.length - 1];
+        const targetMonth = String(upcoming.date || '').slice(0, 7);
+        monthRounds = allRounds.filter((r) => String(r.date || '').startsWith(targetMonth));
+      }
+
+      roundSelect.innerHTML = '';
+      if (monthRounds.length > 0) {
+        const emptyOpt = document.createElement('option');
+        emptyOpt.value = '';
+        emptyOpt.textContent = 'Selecione a rodada do mês (opcional)...';
+        roundSelect.appendChild(emptyOpt);
+
+        for (const r of monthRounds) {
+          const opt = document.createElement('option');
+          opt.value = r.date;
+          opt.textContent = `${r.date} — ${r.theme}`;
+          roundSelect.appendChild(opt);
+        }
+      }
+      const manualOpt = document.createElement('option');
+      manualOpt.value = '__manual__';
+      manualOpt.textContent = 'Outra data (digitar manualmente)...';
+      roundSelect.appendChild(manualOpt);
+      if (monthRounds.length === 0) {
+        roundSelect.value = '__manual__';
+      }
+      syncDateVisibility();
+    });
 
     form.addEventListener('submit', async (ev) => {
       ev.preventDefault();
       const username = overlay.querySelector('#cosmo-prize-user').value.trim();
-      const roundDate = overlay.querySelector('#cosmo-prize-date').value.trim();
+      const roundDate =
+        roundSelect.value === '__manual__'
+          ? dateInput.value.trim()
+          : roundSelect.value.trim();
       const pageRaw = overlay.querySelector('#cosmo-prize-page').value.trim();
       const notes = overlay.querySelector('#cosmo-prize-notes').value.trim();
 
@@ -641,7 +707,13 @@
       if (!match) return;
 
       const imgEl = card.querySelector('img');
-      const imgUrl = imgEl ? imgEl.src : '';
+      let imgUrl = imgEl ? imgEl.src : '';
+      if (!imgUrl) {
+        const bgEl = card.querySelector('[style*="background-image"]');
+        const bgStyle = bgEl ? bgEl.style.backgroundImage : '';
+        const bgMatch = bgStyle.match(/url\(["']?([^"')]+)["']?\)/i);
+        if (bgMatch) imgUrl = bgMatch[1];
+      }
 
       const btn = document.createElement('button');
       btn.type = 'button';
