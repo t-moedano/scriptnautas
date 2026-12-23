@@ -1,10 +1,11 @@
 // ==UserScript==
 // @name         Neopets: Cosmo AG Archive Sync
 // @namespace    https://github.com/t-moedano/scriptnautas
-// @version      1.3.2
-// @description  Coleta automaticamente as páginas novas da Art Gallery do Neopets (título, artista, data, imagem e dHash) e envia direto ao Cosmo AG Archive.
+// @version      1.4.0
+// @description  Coleta automaticamente as páginas novas da Art Gallery do Neopets e detecta prêmios de Creative Contest no Inventário para enviar ao Cosmo AG Archive.
 // @author       t-moedano
 // @match        *://*.neopets.com/art/gallery.phtml*
+// @match        *://*.neopets.com/inventory.phtml*
 // @icon         https://www.google.com/s2/favicons?sz=64&domain=neopets.com
 // @grant        GM_setValue
 // @grant        GM_getValue
@@ -384,5 +385,305 @@
     });
   }
 
-  createPanel();
+  // ======================== INVENTORY PRIZE HELPER ========================
+  const PRIZE_LIST_URL = 'https://itemdb.com.br/lists/official/creative-contest-prizes';
+  const PRIZE_LIST_CACHE_KEY = 'cosmo_ag_cc_prizes_v1';
+  const PRIZE_LIST_TTL_MS = 24 * 60 * 60 * 1000;
+
+  function gmGetHtml(url) {
+    return new Promise((resolve, reject) => {
+      if (typeof GM_xmlhttpRequest === 'function') {
+        GM_xmlhttpRequest({
+          method: 'GET',
+          url,
+          timeout: 20000,
+          onload: (res) => {
+            if (res.status >= 200 && res.status < 300) resolve(res.responseText);
+            else reject(new Error(`HTTP ${res.status}`));
+          },
+          onerror: () => reject(new Error('Erro de rede ao consultar itemDB')),
+          ontimeout: () => reject(new Error('Timeout ao consultar itemDB')),
+        });
+      } else {
+        fetch(url).then((r) => r.text()).then(resolve).catch(reject);
+      }
+    });
+  }
+
+  async function loadCreativeContestPrizes() {
+    try {
+      const cachedRaw = readStorage(PRIZE_LIST_CACHE_KEY, '');
+      if (cachedRaw) {
+        const cached = JSON.parse(cachedRaw);
+        if (cached && Array.isArray(cached.items) && Date.now() - cached.ts < PRIZE_LIST_TTL_MS) {
+          return new Map(cached.items.map((it) => [it.name.toLowerCase(), it]));
+        }
+      }
+    } catch {}
+
+    const html = await gmGetHtml(PRIZE_LIST_URL);
+    const normalized = html.replace(/\\"/g, '"');
+    const re = /"internal_id":\d+,"item_id":(?:\d+|null),"name":"([^"]+)","slug":"([^"]+)"/g;
+    const map = new Map();
+    let m;
+    while ((m = re.exec(normalized)) !== null) {
+      const name = m[1].trim();
+      const slug = m[2].trim();
+      if (name && slug && !map.has(name.toLowerCase())) {
+        map.set(name.toLowerCase(), { name, slug });
+      }
+    }
+
+    if (map.size > 0) {
+      try {
+        writeStorage(
+          PRIZE_LIST_CACHE_KEY,
+          JSON.stringify({ ts: Date.now(), items: Array.from(map.values()) })
+        );
+      } catch {}
+    }
+    return map;
+  }
+
+  function detectNeopetsUsername() {
+    try {
+      if (typeof window.appInsightsUserName === 'string' && window.appInsightsUserName) {
+        return window.appInsightsUserName.trim();
+      }
+    } catch {}
+    const link = document.querySelector('.nav-profile-dropdown-text a[href*="user="]');
+    if (link) {
+      const m = link.getAttribute('href').match(/user=([^&]+)/i);
+      if (m) return decodeURIComponent(m[1]).trim();
+    }
+    return '';
+  }
+
+  function openPrizeSubmitModal({ name, slug, image }) {
+    const existing = document.getElementById('cosmo-ag-prize-modal');
+    if (existing) existing.remove();
+
+    const siteUrl = getSiteUrl();
+    const itemdbUrl = `https://itemdb.com.br/item/${encodeURIComponent(slug)}`;
+    const detectedUser = detectNeopetsUsername();
+
+    const overlay = document.createElement('div');
+    overlay.id = 'cosmo-ag-prize-modal';
+    overlay.style.cssText = [
+      'position:fixed',
+      'inset:0',
+      'z-index:100000',
+      'background:rgba(10,4,20,0.72)',
+      'display:flex',
+      'align-items:center',
+      'justify-content:center',
+      'padding:16px',
+      'font-family:system-ui,-apple-system,sans-serif',
+    ].join(';');
+
+    overlay.innerHTML = `
+      <div style="width:100%;max-width:410px;border-radius:16px;background:linear-gradient(160deg,#1a0a2e,#2d1b4e);border:1px solid rgba(245,158,11,0.55);box-shadow:0 16px 40px rgba(0,0,0,0.6);color:#fef3c7;padding:18px 20px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+          <strong style="font-size:15px;color:#fcd34d;">🏆 Adicionar Prêmio ao Cosmo Archive</strong>
+          <button type="button" id="cosmo-prize-close" style="background:none;border:none;color:#cbd5e1;font-size:18px;cursor:pointer;">✕</button>
+        </div>
+        <div style="display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:10px;background:rgba(255,255,255,0.06);margin-bottom:10px;">
+          ${image ? `<img src="${image}" alt="" style="width:44px;height:44px;border-radius:8px;background:#fff;object-fit:contain;" />` : ''}
+          <div style="min-width:0;flex:1;">
+            <div style="font-weight:700;font-size:13px;color:#fde68a;">${name}</div>
+            <a href="${itemdbUrl}" target="_blank" rel="noreferrer" style="font-size:11px;color:#c4b5fd;text-decoration:underline;">Ver no itemDB ↗</a>
+          </div>
+        </div>
+        <p style="margin:0 0 10px;font-size:11px;line-height:1.45;color:#e9d5ff;background:rgba(139,92,246,0.16);padding:7px 9px;border-radius:8px;">
+          Este item faz parte da lista oficial <strong>Creative Contest Prizes</strong>. Preencha os dados abaixo para registrar direto na aba <strong>Prêmios</strong> do Cosmo AG Archive (mesmo envio do cadastro manual).
+        </p>
+        <form id="cosmo-prize-form" style="display:flex;flex-direction:column;gap:8px;">
+          <label style="font-size:11px;color:#fde68a;">
+            Username do Neopets *
+            <input id="cosmo-prize-user" type="text" required value="${detectedUser}" placeholder="ex: cosmonauta" style="width:100%;box-sizing:border-box;margin-top:3px;padding:7px 9px;border-radius:8px;border:1px solid rgba(245,158,11,0.35);background:rgba(15,6,28,0.85);color:#fff;font-size:12px;" />
+          </label>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+            <label style="font-size:11px;color:#fde68a;">
+              Data da rodada (opcional)
+              <input id="cosmo-prize-date" type="date" style="width:100%;box-sizing:border-box;margin-top:3px;padding:7px 9px;border-radius:8px;border:1px solid rgba(245,158,11,0.35);background:rgba(15,6,28,0.85);color:#fff;font-size:12px;" />
+            </label>
+            <label style="font-size:11px;color:#fde68a;">
+              Página # (opcional)
+              <input id="cosmo-prize-page" type="number" placeholder="ex: 4220" style="width:100%;box-sizing:border-box;margin-top:3px;padding:7px 9px;border-radius:8px;border:1px solid rgba(245,158,11,0.35);background:rgba(15,6,28,0.85);color:#fff;font-size:12px;" />
+            </label>
+          </div>
+          <label style="font-size:11px;color:#fde68a;">
+            Observações (opcional)
+            <input id="cosmo-prize-notes" type="text" placeholder="ex: Ganhei no Dia de Aisha!" style="width:100%;box-sizing:border-box;margin-top:3px;padding:7px 9px;border-radius:8px;border:1px solid rgba(245,158,11,0.35);background:rgba(15,6,28,0.85);color:#fff;font-size:12px;" />
+          </label>
+          <button id="cosmo-prize-submit" type="submit" style="margin-top:4px;padding:9px 12px;border:none;border-radius:9px;background:linear-gradient(135deg,#f59e0b,#d97706);color:#1a0a2e;font-weight:800;font-size:12px;cursor:pointer;">
+            Salvar Prêmio no Cosmo Archive
+          </button>
+        </form>
+        <div id="cosmo-prize-status" style="margin-top:8px;font-size:11px;color:#e9d5ff;line-height:1.4;"></div>
+      </div>
+    `;
+
+    document.body.appendChild(overlay);
+    overlay.addEventListener('click', (ev) => {
+      if (ev.target === overlay) overlay.remove();
+    });
+    overlay.querySelector('#cosmo-prize-close').addEventListener('click', () => overlay.remove());
+
+    const form = overlay.querySelector('#cosmo-prize-form');
+    const submitBtn = overlay.querySelector('#cosmo-prize-submit');
+    const statusEl = overlay.querySelector('#cosmo-prize-status');
+
+    form.addEventListener('submit', async (ev) => {
+      ev.preventDefault();
+      const username = overlay.querySelector('#cosmo-prize-user').value.trim();
+      const roundDate = overlay.querySelector('#cosmo-prize-date').value.trim();
+      const pageRaw = overlay.querySelector('#cosmo-prize-page').value.trim();
+      const notes = overlay.querySelector('#cosmo-prize-notes').value.trim();
+
+      if (!username) return;
+
+      submitBtn.disabled = true;
+      submitBtn.textContent = 'Buscando valor no itemDB...';
+      statusEl.textContent = '';
+
+      let itemPrice = undefined;
+      try {
+        const lookup = await gmRequest(
+          'GET',
+          `${siteUrl}/api/itemdb-search?q=${encodeURIComponent(name)}`
+        );
+        const first = Array.isArray(lookup?.items) ? lookup.items[0] : null;
+        if (first && first.price !== null && first.price !== undefined) {
+          itemPrice = Number(first.price);
+        }
+      } catch {}
+
+      submitBtn.textContent = 'Enviando para o Cosmo Archive...';
+      try {
+        await gmRequest('POST', `${siteUrl}/api/prizes`, {
+          username,
+          roundDate,
+          page: pageRaw ? Number(pageRaw) : null,
+          itemName: name,
+          itemSlug: slug,
+          itemImage: image,
+          itemPrice,
+          itemdbUrl,
+          notes,
+        });
+        statusEl.innerHTML = `✅ Prêmio salvo com sucesso! <a href="${siteUrl}/premios" target="_blank" rel="noreferrer" style="color:#fcd34d;text-decoration:underline;">Abrir aba Prêmios ↗</a>`;
+        submitBtn.textContent = 'Salvo!';
+      } catch (err) {
+        statusEl.textContent = `❌ ${err.message}`;
+        submitBtn.disabled = false;
+        submitBtn.textContent = 'Salvar Prêmio no Cosmo Archive';
+      }
+    });
+  }
+
+  function injectInventoryStyles() {
+    if (document.getElementById('cosmo-ag-inv-styles')) return;
+    const style = document.createElement('style');
+    style.id = 'cosmo-ag-inv-styles';
+    style.textContent = `
+      .cosmo-ag-prize-btn {
+        display: inline-block;
+        margin-top: 4px;
+        padding: 3px 7px;
+        border-radius: 6px;
+        border: 1px solid rgba(245, 158, 11, 0.75);
+        background: linear-gradient(135deg, #2d1b4e, #1a0a2e);
+        color: #fcd34d;
+        font-size: 10px;
+        font-weight: 700;
+        cursor: pointer;
+        line-height: 1.2;
+      }
+      .cosmo-ag-prize-btn:hover {
+        background: linear-gradient(135deg, #f59e0b, #d97706);
+        color: #1a0a2e;
+      }
+    `;
+    document.head.appendChild(style);
+  }
+
+  function scanInventoryItems(prizeMap) {
+    const container = document.getElementById('invDisplay');
+    if (!container || prizeMap.size === 0) return;
+
+    const cards = container.querySelectorAll('.item-subname, [data-itemname], [data-name]');
+    const seenContainers = new Set();
+
+    cards.forEach((node) => {
+      const card =
+        node.closest('.item-subname')?.parentElement ||
+        node.closest('[data-itemname]') ||
+        node.closest('[data-name]') ||
+        node;
+
+      if (!card || seenContainers.has(card)) return;
+      seenContainers.add(card);
+
+      if (card.querySelector('.cosmo-ag-prize-btn')) return;
+
+      const rawName = (
+        card.getAttribute('data-itemname') ||
+        card.getAttribute('data-name') ||
+        node.getAttribute('data-itemname') ||
+        node.getAttribute('data-name') ||
+        node.textContent ||
+        ''
+      ).trim();
+
+      if (!rawName) return;
+      const match = prizeMap.get(rawName.toLowerCase());
+      if (!match) return;
+
+      const imgEl = card.querySelector('img');
+      const imgUrl = imgEl ? imgEl.src : '';
+
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'cosmo-ag-prize-btn';
+      btn.textContent = '🏆 Prêmio AG';
+      btn.title = 'Item da lista Creative Contest Prizes — clique para cadastrar no Cosmo AG Archive';
+      btn.addEventListener('click', (ev) => {
+        ev.preventDefault();
+        ev.stopPropagation();
+        openPrizeSubmitModal({
+          name: match.name,
+          slug: match.slug,
+          image: imgUrl,
+        });
+      });
+
+      card.appendChild(btn);
+    });
+  }
+
+  async function initInventoryPrizeHelper() {
+    injectInventoryStyles();
+    let prizeMap = new Map();
+    try {
+      prizeMap = await loadCreativeContestPrizes();
+    } catch {
+      return;
+    }
+
+    const runScan = () => scanInventoryItems(prizeMap);
+    runScan();
+
+    const invDisplay = document.getElementById('invDisplay');
+    if (invDisplay) {
+      const observer = new MutationObserver(() => runScan());
+      observer.observe(invDisplay, { childList: true, subtree: true });
+    }
+  }
+
+  if (window.location.pathname.includes('/inventory.phtml')) {
+    initInventoryPrizeHelper();
+  } else {
+    createPanel();
+  }
 })();
