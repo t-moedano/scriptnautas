@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Neopets: Cosmo AG Archive Sync
 // @namespace    https://github.com/t-moedano/scriptnautas
-// @version      1.4.2
+// @version      1.4.3
 // @description  Coleta automaticamente as páginas novas da Art Gallery do Neopets e detecta prêmios de Creative Contest no Inventário para enviar ao Cosmo AG Archive.
 // @author       t-moedano
 // @match        *://*.neopets.com/art/gallery.phtml*
@@ -387,7 +387,7 @@
 
   // ======================== INVENTORY PRIZE HELPER ========================
   const PRIZE_LIST_URL = 'https://itemdb.com.br/lists/official/creative-contest-prizes';
-  const PRIZE_LIST_CACHE_KEY = 'cosmo_ag_cc_prizes_v1';
+  const PRIZE_LIST_CACHE_KEY = 'cosmo_ag_cc_prizes_v2';
   const PRIZE_LIST_TTL_MS = 14 * 24 * 60 * 60 * 1000;
 
   function gmGetHtml(url) {
@@ -423,14 +423,15 @@
 
     const html = await gmGetHtml(PRIZE_LIST_URL);
     const normalized = html.replace(/\\"/g, '"');
-    const re = /"internal_id":\d+,"item_id":(?:\d+|null),"name":"([^"]+)","slug":"([^"]+)"/g;
+    const re = /"internal_id":\d+,"item_id":(?:\d+|null),"name":"([^"]+)","slug":"([^"]+)","image":\{"url":"([^"]+)"/g;
     const map = new Map();
     let m;
     while ((m = re.exec(normalized)) !== null) {
       const name = m[1].trim();
       const slug = m[2].trim();
+      const image = m[3].trim();
       if (name && slug && !map.has(name.toLowerCase())) {
-        map.set(name.toLowerCase(), { name, slug });
+        map.set(name.toLowerCase(), { name, slug, image });
       }
     }
 
@@ -726,7 +727,7 @@
         openPrizeSubmitModal({
           name: match.name,
           slug: match.slug,
-          image: imgUrl,
+          image: imgUrl || match.image || '',
         });
       });
 
